@@ -44,6 +44,15 @@ def get_active_subject():
     return None
 
 
+def delete_subject(subj_id):
+    st.session_state.subjects = [s for s in st.session_state.subjects if s["id"] != subj_id]
+    if st.session_state.active_subj_id == subj_id:
+        if st.session_state.subjects:
+            st.session_state.active_subj_id = st.session_state.subjects[0]["id"]
+        else:
+            st.session_state.active_subj_id = None
+
+
 def build_topic_rows(existing_topics, target_count):
     target_count = max(1, min(50, int(target_count)))
     rows = []
@@ -256,14 +265,20 @@ def render_screen_1():
                 st.write("Предметов пока нет. Нажми «+ Добавить предмет».")
             else:
                 for subj in st.session_state.subjects:
-                    if st.button(
-                        f"{subj['name']} ({len(subj['topics'])} тем)",
-                        key=f"select_subj_btn_{subj['id']}",
-                        use_container_width=True,
-                    ):
-                        st.session_state.active_subj_id = subj["id"]
-                        st.session_state.creating_subject_mode = False
-                        st.rerun()
+                    item_l, item_r = st.columns([5, 1])
+                    with item_l:
+                        if st.button(
+                            f"{subj['name']} ({len(subj['topics'])} тем)",
+                            key=f"select_subj_btn_{subj['id']}",
+                            use_container_width=True,
+                        ):
+                            st.session_state.active_subj_id = subj["id"]
+                            st.session_state.creating_subject_mode = False
+                            st.rerun()
+                    with item_r:
+                        if st.button("🗑️", key=f"del_subj_btn_{subj['id']}", help="Удалить предмет"):
+                            delete_subject(subj["id"])
+                            st.rerun()
 
     with col_add:
         if st.button("+ Добавить предмет", use_container_width=True):

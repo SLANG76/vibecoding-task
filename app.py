@@ -1,4 +1,7 @@
+import json
 import streamlit as st
+from google import genai
+from google.genai import types
 
 st.set_page_config(
     page_title="Планировщик подготовки к сессии",
@@ -126,25 +129,70 @@ def compute_plan():
     }
 
 
+def build_context_for_ai() -> str:
+    context_payload = {
+        "days_until_exam": st.session_state.days,
+        "hours_per_day": st.session_state.hours_per_day,
+        "subjects": [
+            {
+                "name": s["name"],
+                "topics": [
+                    {
+                        "topic_num": t["num"],
+                        "priority": PRIO_LABELS[t["prio"]],
+                        "estimated_hours": t["hours"],
+                        "done": t["done"],
+                    }
+                    for t in s["topics"]
+                ],
+            }
+            for s in st.session_state.subjects
+        ],
+        "current_plan": st.session_state.plan_summary,
+    }
+    return json.dumps(context_payload, ensure_ascii=False, indent=2)
+
+
 def generate_ai_reply(user_text: str) -> str:
-    summary = st.session_state.plan_summary
-    if not summary:
-        return "Сначала составь план, чтобы я видел твои темы и часы."
+    api_key = st.secrets.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return (
+            "Не найден GEMINI_API_KEY в Secrets Streamlit. "
+            "Добавь ключ в Settings → Secrets в формате: GEMINI_API_KEY = \"твой_ключ\"."
+        )
 
-    def_days = [d for d in summary["days_data"] if d["deficit"] > 0]
-    if def_days:
-        first_item = def_days[0]["items"][0] if def_days[0]["items"] else None
-        if first_item:
-            return (
-                f"Сократи тему «{first_item['subj_name']} — тема {first_item['topic_num']}» "
-                f"(сейчас ~{first_item['hours']} ч) или перенеси часть объёма на свободное окно."
-            )
-        return "Сократи длительность одной из тем или добавь свободное время в график."
+    system_instruction = (
+        "Ты помощник студента в планировщике подготовки к экзаменационной сессии. "
+        "У тебя есть актуальные данные пользователя (дни до экзамена, часы в день, предметы, темы, "
+        "приоритеты, выполненные темы и текущий план по дням). "
+        "Правила ответа:\n"
+        "1. Отвечай кратко, конкретно и по делу на русском языке (2–4 предложения).\n"
+        "2. Опирайся на реальные предметы, темы и часы из контекста.\n"
+        "3. Не дублируй в ответе номер дня, если пользователь уже указал этот день в своём вопросе.\n"
+        "4. Предлагай практические варианты (сократить часы конкретной темы, увеличить часы в день, "
+        "уплотнить пустые дни, пересмотреть приоритеты), но не утверждай, что ты сам изменил расписание.\n\n"
+        f"Актуальные данные из базы:\n{build_context_for_ai()}"
+    )
 
-    if summary["status"] == "Выполнено":
-        return "Все темы отмечены выполненными — можно спокойно повторить ключевые моменты."
+    contents = []
+    for msg in st.session_state.chat_messages:
+        role = "user" if msg["role"] == "user" else "model"
+        contents.append(types.Content(role=role, parts=[types.Part.from_text(text=msg["text"])]))
+    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=user_text)]))
 
-    return "По текущему плану дефицита часов нет. Начни с тем высокого приоритета и оставь запас на повторение."
+    try:
+        client = genai.Client(api_key=api_key)
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                temperature=0.4,
+            ),
+        )
+        return response.text.strip() if response.text else "Не удалось получить ответ от модели."
+    except Exception as e:
+        return f"Ошибка при обращении к ИИ: {e}"
 
 
 def render_ai_popup():
@@ -158,7 +206,7 @@ def render_ai_popup():
             st.rerun()
 
     if not st.session_state.chat_messages:
-        st.info("Задай вопрос по текущему плану — например, как закрыть дефицит часов.")
+        st.info("Задай любой вопрос по текущему плану — ИИ видит твои предметы, темы и расписание.")
     else:
         for msg in st.session_state.chat_messages:
             role = "user" if msg["role"] == "user" else "assistant"
@@ -167,7 +215,8 @@ def render_ai_popup():
 
     prompt = st.chat_input("Написать ИИ...")
     if prompt:
-        reply = generate_ai_reply(prompt)
+        with st.spinner("ИИ анализирует твой план..."):
+            reply = generate_ai_reply(prompt)
         st.session_state.chat_messages.append({"role": "user", "text": prompt})
         st.session_state.chat_messages.append({"role": "ai", "text": reply})
         st.rerun()

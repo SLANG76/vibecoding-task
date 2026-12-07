@@ -222,25 +222,23 @@ def render_screen_1():
             step=0.5,
         )
 
+    active_subj = get_active_subject()
+    current_button_label = (
+        "Новый предмет"
+        if st.session_state.adding_new
+        else (active_subj["name"] if active_subj else "Выберите предмет")
+    )
+
     st.markdown("### Выбор предмета")
     pop_col, add_col = st.columns([3, 1])
 
     with pop_col:
-        with st.popover("Предмет (выбор из базы)", use_container_width=True):
+        with st.popover(f"Предмет: {current_button_label}", use_container_width=True):
             for s in st.session_state.subjects:
-                row_l, row_r = st.columns([3, 1])
-                mark = "✓ " if (not st.session_state.adding_new and s["id"] == st.session_state.active_subj_id) else ""
-                with row_l:
-                    s["included"] = st.checkbox(
-                        f"{mark}{s['name']} ({len(s['topics'])} тем)",
-                        value=s.get("included", True),
-                        key=f"inc_{s['id']}",
-                    )
-                with row_r:
-                    if st.button("Выбрать", key=f"sel_{s['id']}"):
-                        st.session_state.adding_new = False
-                        st.session_state.active_subj_id = s["id"]
-                        st.rerun()
+                if st.button(f"{s['name']} ({len(s['topics'])} тем)", key=f"pick_{s['id']}", use_container_width=True):
+                    st.session_state.adding_new = False
+                    st.session_state.active_subj_id = s["id"]
+                    st.rerun()
 
     with add_col:
         if st.button("+ Добавить предмет", use_container_width=True):
@@ -261,6 +259,7 @@ def render_screen_1():
                 "Название нового предмета",
                 value=st.session_state.new_subj_name,
                 placeholder="Например: История",
+                key="new_subj_name_input",
             )
             current_title = st.session_state.new_subj_name.strip() or "Новый предмет"
             st.markdown(f"#### Предмет: {current_title}")
@@ -273,10 +272,12 @@ def render_screen_1():
                 step=1,
                 key="new_count_input",
             )
-            st.session_state.new_subj_count = int(count_val)
-            st.session_state.new_subj_topics = resize_topics(
-                st.session_state.new_subj_topics, st.session_state.new_subj_count
-            )
+            if int(count_val) != int(st.session_state.new_subj_count):
+                st.session_state.new_subj_count = int(count_val)
+                st.session_state.new_subj_topics = resize_topics(
+                    st.session_state.new_subj_topics, st.session_state.new_subj_count
+                )
+                st.rerun()
 
             for t in st.session_state.new_subj_topics:
                 t_col1, t_col2, t_col3 = st.columns([2, 3, 2])
@@ -331,6 +332,7 @@ def render_screen_1():
         else:
             subj = get_active_subject()
             if subj:
+                sid = subj["id"]
                 st.markdown(f"#### Предмет: {subj['name']}")
                 count_val = st.number_input(
                     "Кол-во тем",
@@ -338,7 +340,7 @@ def render_screen_1():
                     max_value=40,
                     value=int(len(subj["topics"])),
                     step=1,
-                    key=f"count_{subj['id']}",
+                    key=f"count_subj_{sid}",
                 )
                 if int(count_val) != len(subj["topics"]):
                     subj["topics"] = resize_topics(subj["topics"], int(count_val))
@@ -354,7 +356,7 @@ def render_screen_1():
                             options=[1, 2, 3],
                             format_func=lambda x: PRIO_LABELS[x],
                             index=[1, 2, 3].index(t["prio"]),
-                            key=f"prio_{subj['id']}_{t['num']}",
+                            key=f"prio_subj_{sid}_t_{t['num']}",
                             label_visibility="collapsed",
                         )
                         if new_prio != t["prio"]:
@@ -369,7 +371,7 @@ def render_screen_1():
                             max_value=24.0,
                             value=float(t["hours"]),
                             step=0.5,
-                            key=f"hrs_{subj['id']}_{t['num']}",
+                            key=f"hrs_subj_{sid}_t_{t['num']}",
                             label_visibility="collapsed",
                         )
                         if float(new_hrs) != float(t["hours"]):

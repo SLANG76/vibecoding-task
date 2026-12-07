@@ -103,18 +103,18 @@ def compute_plan():
 
     buckets = [{"day": d + 1, "items": [], "used": 0.0} for d in range(days)]
 
-    idx = 0
-    for d in range(days):
-        while idx < len(remaining) and buckets[d]["used"] + remaining[idx]["hours"] <= hours_per_day + 1e-9:
-            buckets[d]["items"].append(remaining[idx])
-            buckets[d]["used"] = round(buckets[d]["used"] + remaining[idx]["hours"], 2)
-            idx += 1
-
-    while idx < len(remaining):
-        target = min(buckets, key=lambda b: b["used"])
-        target["items"].append(remaining[idx])
-        target["used"] = round(target["used"] + remaining[idx]["hours"], 2)
-        idx += 1
+    for item in remaining:
+        placed = False
+        for b in buckets:
+            if b["used"] + item["hours"] <= hours_per_day + 1e-9:
+                b["items"].append(item)
+                b["used"] = round(b["used"] + item["hours"], 2)
+                placed = True
+                break
+        if not placed:
+            target = min(buckets, key=lambda b: b["used"])
+            target["items"].append(item)
+            target["used"] = round(target["used"] + item["hours"], 2)
 
     has_deficit = any(b["used"] > hours_per_day + 1e-9 for b in buckets)
     status = "Дефицит" if has_deficit else "Хватает времени"

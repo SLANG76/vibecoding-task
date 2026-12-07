@@ -444,4 +444,3 @@ if st.session_state.screen == 1:
     render_screen_1()
 else:
     render_screen_2()
-```[cite: 6]

@@ -17,41 +17,13 @@ def init_state():
     if "hours_per_day" not in st.session_state:
         st.session_state.hours_per_day = 3.0
     if "subjects" not in st.session_state:
-        st.session_state.subjects = [
-            {
-                "id": 1,
-                "name": "Математика",
-                "included": True,
-                "topics": [
-                    {"num": 1, "prio": 1, "hours": 2.5, "custom": False, "done": False},
-                    {"num": 2, "prio": 2, "hours": 2.0, "custom": False, "done": False},
-                ],
-            },
-            {
-                "id": 2,
-                "name": "Физика",
-                "included": True,
-                "topics": [
-                    {"num": 1, "prio": 1, "hours": 2.5, "custom": False, "done": False},
-                    {"num": 2, "prio": 2, "hours": 2.0, "custom": False, "done": False},
-                    {"num": 3, "prio": 3, "hours": 1.5, "custom": False, "done": False},
-                ],
-            },
-        ]
+        st.session_state.subjects = []
     if "active_subj_id" not in st.session_state:
-        st.session_state.active_subj_id = 1
-    if "adding_new" not in st.session_state:
-        st.session_state.adding_new = False
-    if "new_subj_name" not in st.session_state:
-        st.session_state.new_subj_name = ""
-    if "new_subj_count" not in st.session_state:
-        st.session_state.new_subj_count = 3
-    if "new_subj_topics" not in st.session_state:
-        st.session_state.new_subj_topics = [
-            {"num": 1, "prio": 2, "hours": 2.0, "custom": False, "done": False},
-            {"num": 2, "prio": 2, "hours": 2.0, "custom": False, "done": False},
-            {"num": 3, "prio": 2, "hours": 2.0, "custom": False, "done": False},
-        ]
+        st.session_state.active_subj_id = None
+    if "creating_subject_mode" not in st.session_state:
+        st.session_state.creating_subject_mode = False
+    if "draft_subject_title" not in st.session_state:
+        st.session_state.draft_subject_title = ""
     if "chat_open" not in st.session_state:
         st.session_state.chat_open = False
     if "chat_messages" not in st.session_state:
@@ -61,39 +33,40 @@ def init_state():
 
 
 def get_active_subject():
+    if st.session_state.active_subj_id is None:
+        return None
     for s in st.session_state.subjects:
         if s["id"] == st.session_state.active_subj_id:
             return s
-    return st.session_state.subjects[0] if st.session_state.subjects else None
+    return None
 
 
-def resize_topics(topics, new_count):
-    new_count = max(1, min(40, int(new_count)))
-    res = []
-    for i in range(1, new_count + 1):
-        found = next((t for t in topics if t["num"] == i), None)
-        if found:
-            res.append(found)
+def build_topic_rows(existing_topics, target_count):
+    target_count = max(1, min(50, int(target_count)))
+    rows = []
+    for num in range(1, target_count + 1):
+        old = next((t for t in existing_topics if t["num"] == num), None)
+        if old is not None:
+            rows.append(dict(old))
         else:
-            res.append(
+            rows.append(
                 {
-                    "num": i,
+                    "num": num,
                     "prio": 2,
                     "hours": DEFAULT_HOURS_BY_PRIO[2],
                     "custom": False,
                     "done": False,
                 }
             )
-    return res
+    return rows
 
 
 def compute_plan():
     days = max(1, int(st.session_state.days))
     hours_per_day = max(0.5, float(st.session_state.hours_per_day))
-    included_subjects = [s for s in st.session_state.subjects if s.get("included", True)]
 
     remaining = []
-    for s in included_subjects:
+    for s in st.session_state.subjects:
         for t in s["topics"]:
             if not t.get("done", False):
                 remaining.append(
@@ -223,166 +196,132 @@ def render_screen_1():
         )
 
     active_subj = get_active_subject()
-    current_button_label = (
-        "Новый предмет"
-        if st.session_state.adding_new
-        else (active_subj["name"] if active_subj else "Выберите предмет")
-    )
+    popup_label = active_subj["name"] if active_subj else "Не выбрано"
 
-    st.markdown("### Выбор предмета")
-    pop_col, add_col = st.columns([3, 1])
+    st.markdown("### Предметы")
+    col_pop, col_add = st.columns([3, 1])
 
-    with pop_col:
-        with st.popover(f"Предмет: {current_button_label}", use_container_width=True):
-            for s in st.session_state.subjects:
-                if st.button(f"{s['name']} ({len(s['topics'])} тем)", key=f"pick_{s['id']}", use_container_width=True):
-                    st.session_state.adding_new = False
-                    st.session_state.active_subj_id = s["id"]
-                    st.rerun()
+    with col_pop:
+        with st.popover(f"Предметы: {popup_label}", use_container_width=True):
+            if not st.session_state.subjects:
+                st.write("Предметов пока нет. Нажми «+ Добавить предмет».")
+            else:
+                for subj in st.session_state.subjects:
+                    if st.button(
+                        f"{subj['name']} ({len(subj['topics'])} тем)",
+                        key=f"select_subj_btn_{subj['id']}",
+                        use_container_width=True,
+                    ):
+                        st.session_state.active_subj_id = subj["id"]
+                        st.session_state.creating_subject_mode = False
+                        st.rerun()
 
-    with add_col:
+    with col_add:
         if st.button("+ Добавить предмет", use_container_width=True):
-            st.session_state.adding_new = True
-            st.session_state.new_subj_name = ""
-            st.session_state.new_subj_count = 3
-            st.session_state.new_subj_topics = [
-                {"num": 1, "prio": 2, "hours": 2.0, "custom": False, "done": False},
-                {"num": 2, "prio": 2, "hours": 2.0, "custom": False, "done": False},
-                {"num": 3, "prio": 2, "hours": 2.0, "custom": False, "done": False},
-            ]
+            st.session_state.creating_subject_mode = True
+            st.session_state.draft_subject_title = ""
             st.rerun()
 
-    # Отдельное окно выбранного или нового предмета
-    with st.container(border=True):
-        if st.session_state.adding_new:
-            st.session_state.new_subj_name = st.text_input(
-                "Название нового предмета",
-                value=st.session_state.new_subj_name,
+    if st.session_state.creating_subject_mode:
+        with st.container(border=True):
+            st.markdown("#### Введите название предмета")
+            entered_title = st.text_input(
+                "Название предмета",
+                value=st.session_state.draft_subject_title,
                 placeholder="Например: История",
-                key="new_subj_name_input",
+                key="create_subj_title_input",
             )
-            current_title = st.session_state.new_subj_name.strip() or "Новый предмет"
-            st.markdown(f"#### Предмет: {current_title}")
+            st.session_state.draft_subject_title = entered_title
+            btn_save, btn_cancel = st.columns([2, 1])
+            with btn_save:
+                if st.button("Создать предмет", type="primary", use_container_width=True):
+                    cleaned = entered_title.strip()
+                    if not cleaned:
+                        st.warning("Введите название предмета.")
+                    else:
+                        next_id = max([item["id"] for item in st.session_state.subjects], default=0) + 1
+                        new_subject = {
+                            "id": next_id,
+                            "name": cleaned,
+                            "topics": [
+                                {
+                                    "num": 1,
+                                    "prio": 2,
+                                    "hours": DEFAULT_HOURS_BY_PRIO[2],
+                                    "custom": False,
+                                    "done": False,
+                                }
+                            ],
+                        }
+                        st.session_state.subjects.append(new_subject)
+                        st.session_state.active_subj_id = next_id
+                        st.session_state.creating_subject_mode = False
+                        st.session_state.draft_subject_title = ""
+                        st.rerun()
+            with btn_cancel:
+                if st.button("Отмена", use_container_width=True):
+                    st.session_state.creating_subject_mode = False
+                    st.session_state.draft_subject_title = ""
+                    st.rerun()
 
-            count_val = st.number_input(
-                "Кол-во тем",
+    current_subj = get_active_subject()
+    if current_subj is not None:
+        sid = current_subj["id"]
+        with st.container(border=True):
+            st.markdown(f"#### Предмет: {current_subj['name']}")
+            topic_count = st.number_input(
+                "Количество тем",
                 min_value=1,
-                max_value=40,
-                value=int(st.session_state.new_subj_count),
+                max_value=50,
+                value=int(len(current_subj["topics"])),
                 step=1,
-                key="new_count_input",
+                key=f"topics_count_{sid}",
             )
-            if int(count_val) != int(st.session_state.new_subj_count):
-                st.session_state.new_subj_count = int(count_val)
-                st.session_state.new_subj_topics = resize_topics(
-                    st.session_state.new_subj_topics, st.session_state.new_subj_count
-                )
+            if int(topic_count) != len(current_subj["topics"]):
+                current_subj["topics"] = build_topic_rows(current_subj["topics"], int(topic_count))
                 st.rerun()
 
-            for t in st.session_state.new_subj_topics:
-                t_col1, t_col2, t_col3 = st.columns([2, 3, 2])
-                with t_col1:
-                    st.write(f"**Тема {t['num']}**")
-                with t_col2:
-                    new_prio = st.selectbox(
+            for t in current_subj["topics"]:
+                t_num = t["num"]
+                c_t, c_p, c_h = st.columns([2, 3, 2])
+                with c_t:
+                    st.write(f"**Тема {t_num}**")
+                with c_p:
+                    chosen_prio = st.selectbox(
                         "Приоритет",
                         options=[1, 2, 3],
-                        format_func=lambda x: PRIO_LABELS[x],
+                        format_func=lambda p: PRIO_LABELS[p],
                         index=[1, 2, 3].index(t["prio"]),
-                        key=f"new_prio_{t['num']}",
+                        key=f"prio_{sid}_{t_num}",
                         label_visibility="collapsed",
                     )
-                    if new_prio != t["prio"]:
-                        t["prio"] = new_prio
+                    if chosen_prio != t["prio"]:
+                        t["prio"] = chosen_prio
                         if not t["custom"]:
-                            t["hours"] = DEFAULT_HOURS_BY_PRIO[new_prio]
+                            t["hours"] = DEFAULT_HOURS_BY_PRIO[chosen_prio]
                         st.rerun()
-                with t_col3:
-                    new_hrs = st.number_input(
-                        "Примерно ч",
+                with c_h:
+                    chosen_hours = st.number_input(
+                        "Часы",
                         min_value=0.5,
                         max_value=24.0,
                         value=float(t["hours"]),
                         step=0.5,
-                        key=f"new_hrs_{t['num']}",
+                        key=f"hours_{sid}_{t_num}",
                         label_visibility="collapsed",
                     )
-                    if float(new_hrs) != float(t["hours"]):
-                        t["hours"] = float(new_hrs)
+                    if float(chosen_hours) != float(t["hours"]):
+                        t["hours"] = float(chosen_hours)
                         t["custom"] = True
-
-            if st.button("Сохранить предмет в базу"):
-                clean_name = st.session_state.new_subj_name.strip()
-                if not clean_name:
-                    st.warning("Введите название предмета.")
-                else:
-                    new_id = max([x["id"] for x in st.session_state.subjects], default=0) + 1
-                    st.session_state.subjects.append(
-                        {
-                            "id": new_id,
-                            "name": clean_name,
-                            "included": True,
-                            "topics": [dict(x) for x in st.session_state.new_subj_topics],
-                        }
-                    )
-                    st.session_state.active_subj_id = new_id
-                    st.session_state.adding_new = False
-                    st.success(f"Предмет «{clean_name}» сохранён.")
-                    st.rerun()
-        else:
-            subj = get_active_subject()
-            if subj:
-                sid = subj["id"]
-                st.markdown(f"#### Предмет: {subj['name']}")
-                count_val = st.number_input(
-                    "Кол-во тем",
-                    min_value=1,
-                    max_value=40,
-                    value=int(len(subj["topics"])),
-                    step=1,
-                    key=f"count_subj_{sid}",
-                )
-                if int(count_val) != len(subj["topics"]):
-                    subj["topics"] = resize_topics(subj["topics"], int(count_val))
-                    st.rerun()
-
-                for t in subj["topics"]:
-                    t_col1, t_col2, t_col3 = st.columns([2, 3, 2])
-                    with t_col1:
-                        st.write(f"**Тема {t['num']}**")
-                    with t_col2:
-                        new_prio = st.selectbox(
-                            "Приоритет",
-                            options=[1, 2, 3],
-                            format_func=lambda x: PRIO_LABELS[x],
-                            index=[1, 2, 3].index(t["prio"]),
-                            key=f"prio_subj_{sid}_t_{t['num']}",
-                            label_visibility="collapsed",
-                        )
-                        if new_prio != t["prio"]:
-                            t["prio"] = new_prio
-                            if not t["custom"]:
-                                t["hours"] = DEFAULT_HOURS_BY_PRIO[new_prio]
-                            st.rerun()
-                    with t_col3:
-                        new_hrs = st.number_input(
-                            "Примерно ч",
-                            min_value=0.5,
-                            max_value=24.0,
-                            value=float(t["hours"]),
-                            step=0.5,
-                            key=f"hrs_subj_{sid}_t_{t['num']}",
-                            label_visibility="collapsed",
-                        )
-                        if float(new_hrs) != float(t["hours"]):
-                            t["hours"] = float(new_hrs)
-                            t["custom"] = True
 
     st.markdown("---")
     if st.button("Составить план", type="primary", use_container_width=True):
-        compute_plan()
-        st.session_state.screen = 2
-        st.rerun()
+        if not st.session_state.subjects:
+            st.warning("Сначала добавьте хотя бы один предмет и задайте темы.")
+        else:
+            compute_plan()
+            st.session_state.screen = 2
+            st.rerun()
 
 
 def render_screen_2():
@@ -412,8 +351,6 @@ def render_screen_2():
 
     if status == "Дефицит":
         st.warning(f"Статус: {status}")
-    elif status == "Выполнено":
-        st.success(f"Статус: {status}")
     else:
         st.success(f"Статус: {status}")
 

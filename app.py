@@ -192,7 +192,7 @@ def generate_ai_reply(user_text: str) -> str:
     try:
         client = genai.Client(api_key=api_key)
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash-lite",
             contents=contents,
             config=types.GenerateContentConfig(
                 system_instruction=system_instruction,
@@ -444,3 +444,4 @@ if st.session_state.screen == 1:
     render_screen_1()
 else:
     render_screen_2()
+```[cite: 6]
